@@ -1,0 +1,19 @@
+{
+  "name": "gym-management-system",
+  "version": "1.0.0",
+  "description": "Gym Management System with HTML/CSS/JS, Node.js, Express and MySQL",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "nodemon backend/server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "mysql2": "^3.11.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.7"
+  }
+}
