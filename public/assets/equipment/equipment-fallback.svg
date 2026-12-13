@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" role="img" aria-labelledby="title desc">
+  <title id="title">Equipment photo unavailable</title><desc id="desc">A lavender illustration of gym equipment.</desc>
+  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f5efff"/><stop offset="1" stop-color="#ded1f5"/></linearGradient></defs>
+  <rect width="900" height="620" fill="url(#bg)"/><circle cx="450" cy="270" r="132" fill="#fff" opacity=".7"/>
+  <g fill="none" stroke="#51228e" stroke-linecap="round" stroke-linejoin="round" stroke-width="18"><path d="M302 404h296M345 376V224m210 152V224M315 237h270M385 224v-42m130 42v-42M366 182h168"/><circle cx="330" cy="420" r="18" fill="#fff"/><circle cx="570" cy="420" r="18" fill="#fff"/></g>
+  <text x="450" y="520" text-anchor="middle" fill="#51228e" font-family="Arial,sans-serif" font-size="24" font-weight="700">FITCORE EQUIPMENT</text>
+</svg>
