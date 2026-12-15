@@ -1,6 +1,6 @@
 ﻿# FitCore API contract
 
-The React browser app calls Django REST Framework directly. Set `API_BASE_URL` in `public/config.js` to the HTTPS API root ending in `/api`, for example `https://gym-api.example.com/api`, or provide the Vercel build variable `VITE_API_BASE_URL`. Locally, Vite runs at `http://localhost:5173` and Django at `http://127.0.0.1:8000`. All route paths below are relative to that root and use trailing slashes.
+The React browser app calls Django REST Framework directly. Set `API_BASE_URL` in `public/config.js` to the HTTPS API root ending in `/api`, for example `https://gym-api.example.com/api`, or provide the Vercel build variable `VITE_API_BASE_URL`. For Vercel, add `VITE_API_BASE_URL` in **Project Settings → Environment Variables** for Production, set it to the real deployed Django URL ending in `/api`, then redeploy. Locally, Vite runs at `http://localhost:5173` and Django at `http://127.0.0.1:8000`. All route paths below are relative to that root and use trailing slashes.
 
 ## Deployment and database behavior
 

@@ -46,7 +46,7 @@ function errorMessage(data, fallback) {
 }
 
 export async function api(path, options = {}, retried = false) {
-  if (!API_ROOT) throw new Error("The Django API URL is not configured. Set API_BASE_URL in public/config.js to your Django server URL ending in /api.");
+  if (!API_ROOT) throw new Error("The production Django API URL is missing. In Vercel, set VITE_API_BASE_URL to your deployed backend URL ending in /api, then redeploy the frontend.");
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers = { ...(isFormData ? {} : { "Content-Type": "application/json" }), ...(options.headers || {}) };
   const token = sessionStorage.getItem("fitcore_access");
