@@ -20,6 +20,7 @@ from django.db.models import Count, Exists, OuterRef, Q, Sum
 from django.db.models.functions import TruncMonth, TruncDate
 from django.utils import timezone
 from django.utils.dateparse import parse_date
+from django.db import IntegrityError
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.exceptions import APIException, AuthenticationFailed, PermissionDenied, ValidationError as DRFValidationError
@@ -30,7 +31,7 @@ from rest_framework.views import APIView
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 
 from .models import (
-    Attendance, AuthRefreshToken, ContactInquiry, DietPlan, DietPlanContent, Equipment, EquipmentCatalogEntry, GymNotification, GymSetting, LegacyUser, Member,
+    Attendance, AuthRefreshToken, ContactInquiry, DietPlan, DietPlanContent, Equipment, EquipmentCatalogEntry, GoogleIdentity, GymNotification, GymSetting, LegacyUser, Member,
     MemberDiet, MemberProgress, MemberWellnessProfile, MemberWorkoutAssignment, MembershipPlan, PasswordResetToken, Payment,
     Trainer, TrainerSchedule, WorkoutPlan, WorkoutPlanContent,
 )
@@ -72,6 +73,96 @@ def _legacy_password_matches(raw_password, encoded):
 
 class AuthThrottle(ScopedRateThrottle):
     scope = "auth"
+
+
+class GoogleAuthConfigView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({"client_id": settings.GOOGLE_CLIENT_ID})
+
+
+class GoogleLoginView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthThrottle]
+
+    @transaction.atomic
+    def post(self, request):
+        credential = request.data.get("credential") or request.data.get("id_token")
+        if not isinstance(credential, str) or not credential or len(credential) > 16000:
+            raise DRFValidationError({"detail": "A Google ID token is required."})
+        if not settings.GOOGLE_CLIENT_ID:
+            return Response({"detail": "Google sign-in is not configured on the server."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        try:
+            import jwt
+            from jwt import PyJWKClient
+
+            signing_key = PyJWKClient("https://www.googleapis.com/oauth2/v3/certs", cache_jwk_set=True, lifespan=3600).get_signing_key_from_jwt(credential)
+            claims = jwt.decode(
+                credential,
+                signing_key.key,
+                algorithms=["RS256"],
+                audience=settings.GOOGLE_CLIENT_ID,
+                issuer=["https://accounts.google.com", "accounts.google.com"],
+                options={"require": ["exp", "iat", "sub", "aud", "iss"]},
+            )
+            if claims.get("azp") not in (None, settings.GOOGLE_CLIENT_ID):
+                raise AuthenticationFailed("Google token was issued for a different client.")
+        except Exception as error:
+            logger.info("Google sign-in token verification failed (%s).", type(error).__name__)
+            raise AuthenticationFailed("Google could not verify this sign-in. Please try again.")
+
+        email = str(claims.get("email", "")).strip().lower()
+        email_verified = claims.get("email_verified") is True or str(claims.get("email_verified", "")).lower() == "true"
+        google_sub = str(claims.get("sub", ""))
+        if not email or not email_verified or not google_sub:
+            raise AuthenticationFailed("Use a Google account with a verified email address.")
+
+        identity = GoogleIdentity.objects.select_related("user__member").filter(google_sub=google_sub).first()
+        if identity:
+            legacy = identity.user
+            identity.email = email
+            identity.save(update_fields=["email", "updated_at"])
+        else:
+            legacy = LegacyUser.objects.select_related("member").filter(email__iexact=email).first()
+            if legacy and legacy.role.lower() != "member":
+                raise PermissionDenied("Google sign-in is available for member accounts only.")
+
+            if legacy is None:
+                member = Member.objects.filter(email__iexact=email).first()
+                if member and (member.status or "").lower() != "active":
+                    raise PermissionDenied("This member account is inactive. Contact the gym administrator.")
+                if member is None:
+                    member = Member.objects.create(
+                        full_name=str(claims.get("name", "Google member")).strip()[:100] or "Google member",
+                        email=email,
+                        join_date=timezone.localdate(),
+                        status="Active",
+                    )
+                    ensure_week_one_assignments(member, member.join_date or timezone.localdate())
+                legacy = LegacyUser.objects.create(
+                    email=email, password_hash=make_password(None), role="member", member=member,
+                )
+            elif not legacy.member_id:
+                raise PermissionDenied("This account is not enabled for member access.")
+
+            if not legacy.member_id or (legacy.member.status or "").lower() != "active":
+                raise PermissionDenied("This member account is inactive. Contact the gym administrator.")
+            try:
+                with transaction.atomic():
+                    GoogleIdentity.objects.create(user=legacy, google_sub=google_sub, email=email)
+            except IntegrityError:
+                identity = GoogleIdentity.objects.select_related("user__member").filter(google_sub=google_sub).first()
+                if not identity or identity.user_id != legacy.user_id:
+                    raise AuthenticationFailed("This Google account could not be linked safely. Contact the gym administrator.")
+
+        if legacy.role.lower() != "member" or not legacy.member_id or (legacy.member.status or "").lower() != "active":
+            raise PermissionDenied("This member account is inactive. Contact the gym administrator.")
+        pair = _save_refresh_pair(issue_pair(legacy.user_id, "member", legacy.email), legacy.user_id, "member")
+        return Response({**pair, "member_id": legacy.member_id})
 
 
 class Conflict(APIException):

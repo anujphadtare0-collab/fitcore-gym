@@ -142,6 +142,12 @@
 
 .auth-card .auth-submit { min-height: 49px; margin-top: 3px; border-radius: 11px; font-size: 13px; box-shadow: 0 10px 25px rgba(76, 35, 130, .25); }
 .auth-card .auth-submit:not(:disabled):hover { box-shadow: 0 14px 30px rgba(76, 35, 130, .34), 0 0 22px rgba(126, 77, 183, .18); }
+.google-login { margin: 19px 0 14px; }
+.google-login-divider { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; color: var(--auth-muted); font-size: 10px; }
+.google-login-divider::before,
+.google-login-divider::after { content: ""; flex: 1; height: 1px; background: var(--auth-border); }
+.google-login-button { min-height: 40px; display: flex; justify-content: center; }
+.google-login-button iframe { max-width: 100%; }
 .auth-minor,
 .auth-card .auth-switch { color: #67399e; font-size: 11px; }
 .auth-card .auth-switch { border-color: rgba(93, 62, 125, .18); }

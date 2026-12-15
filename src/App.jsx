@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, apiRoot, clearSession, getTokens, logout, saveSession } from "./api";
 
@@ -299,8 +299,59 @@ function DemoPage({ navigate }) {
 function AuthPage({ navigate, role, mode = "login", query = "" }) {
 
   const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [showPassword, setShowPassword] = useState(false);
+  const googleButtonRef = useRef(null);
 
   const isReset = mode === "reset"; const isConfirm = mode === "confirm"; const isRegister = mode === "register";
+
+  useEffect(() => {
+    if (role !== "member" || isRegister || isReset || isConfirm) return undefined;
+    let cancelled = false;
+
+    async function mountGoogleButton() {
+      try {
+        const { client_id: clientId } = await api("/auth/google/config/");
+        if (!clientId) throw new Error("Google sign-in is not configured. Add GOOGLE_CLIENT_ID to the backend .env file.");
+        if (!window.google?.accounts?.id) {
+          let script = document.querySelector("script[data-google-identity]");
+          if (!script) {
+            script = document.createElement("script");
+            script.src = "https://accounts.google.com/gsi/client";
+            script.async = true;
+            script.defer = true;
+            script.dataset.googleIdentity = "true";
+            document.head.appendChild(script);
+          }
+          await new Promise((resolve, reject) => {
+            if (window.google?.accounts?.id) return resolve();
+            script.addEventListener("load", resolve, { once: true });
+            script.addEventListener("error", reject, { once: true });
+          });
+        }
+        if (cancelled || !googleButtonRef.current) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: async response => {
+            if (!response.credential) { setError("Google did not return a sign-in credential. Please try again."); return; }
+            setBusy(true); setError("");
+            try {
+              const data = await api("/auth/google/", { method: "POST", body: JSON.stringify({ credential: response.credential }) });
+              if (data.user?.role !== "member") throw new Error("Google sign-in is available for member accounts only.");
+              saveSession(data);
+              navigate("/member", true);
+            } catch (authError) {
+              setError(authError.message || "Google sign-in failed. Please try again.");
+            } finally { setBusy(false); }
+          },
+        });
+        window.google.accounts.id.renderButton(googleButtonRef.current, { theme: "outline", size: "large", shape: "rectangular", text: "continue_with", width: Math.min(360, googleButtonRef.current.clientWidth || 320), logo_alignment: "left" });
+      } catch (loadError) {
+        if (!cancelled) setError(loadError.message || "Google sign-in could not be loaded.");
+      }
+    }
+
+    mountGoogleButton();
+    return () => { cancelled = true; };
+  }, [role, isRegister, isReset, isConfirm, navigate]);
 
   async function submit(event) { event.preventDefault(); setBusy(true); setError(""); setNotice(""); const form = event.currentTarget; const payload = Object.fromEntries(new FormData(form));
 
@@ -337,6 +388,8 @@ function AuthPage({ navigate, role, mode = "login", query = "" }) {
     <button className="button button-primary auth-submit" disabled={busy}>{busy ? "Please wait…" : isRegister ? "Create account →" : isReset ? "Send reset link →" : isConfirm ? "Update password →" : "Sign in →"}</button>
 
   </form>
+
+  {role === "member" && !isRegister && !isReset && !isConfirm && <div className="google-login"><div className="google-login-divider"><span>or continue with</span></div><div className="google-login-button" ref={googleButtonRef} aria-label="Sign in with Google" /></div>}
 
   {!isRegister && !isReset && !isConfirm && role === "member" && <Link className="auth-minor" to="/register" navigate={navigate}>New to FitCore? Create an account</Link>}
 

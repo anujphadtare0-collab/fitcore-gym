@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     AdminLoginView, AttendanceCheckInView, AttendanceCheckOutView, AttendanceCsvExportView, AttendanceReportView, AttendanceViewSet, ContactMessageViewSet, ContactView, DashboardView, DietPlanViewSet, EquipmentCatalogViewSet,
-    EquipmentViewSet, GymNotificationViewSet, GymSettingViewSet, HealthView, LoginView, LogoutView, MemberAttendanceView, MemberNotificationsView,
+    EquipmentViewSet, GoogleAuthConfigView, GoogleLoginView, GymNotificationViewSet, GymSettingViewSet, HealthView, LoginView, LogoutView, MemberAttendanceView, MemberNotificationsView,
     MemberDietViewSet, MemberPaymentsView, MemberProfileView, MemberRegistrationView,
     MemberDietPlansView, MemberPlanReminderView, MemberProgressView, MemberReportView, MemberViewSet, MemberWellnessProfileViewSet, MemberWellnessView, MemberWorkoutAssignmentView, MemberWorkoutsView, MemberProgressViewSet,
     MembershipPlanViewSet, PasswordResetConfirmView, PasswordResetRequestView,
@@ -31,6 +31,8 @@ router.register("contact-messages", ContactMessageViewSet, basename="contact-mes
 
 urlpatterns = [
     path("health/", HealthView.as_view(), name="health"),
+    path("auth/google/config/", GoogleAuthConfigView.as_view(), name="google-auth-config"),
+    path("auth/google/", GoogleLoginView.as_view(), name="google-login"),
     path("auth/register/", MemberRegistrationView.as_view(), name="register"),
     path("auth/login/", LoginView.as_view(), name="login"),
     path("auth/admin/login/", AdminLoginView.as_view(), name="admin-login"),

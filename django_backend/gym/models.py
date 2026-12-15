@@ -342,3 +342,15 @@ class AuthRefreshToken(models.Model):
     class Meta:
         db_table = "gym_auth_refresh_tokens"
         indexes = [models.Index(fields=["expires_at"])]
+
+
+class GoogleIdentity(models.Model):
+    user = models.OneToOneField(LegacyUser, db_constraint=False, on_delete=models.CASCADE, related_name="google_identity")
+    google_sub = models.CharField(max_length=255, unique=True)
+    email = models.EmailField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "gym_google_identities"
+        indexes = [models.Index(fields=["email"])]
