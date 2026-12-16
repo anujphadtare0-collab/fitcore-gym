@@ -1,50 +1,101 @@
-# Deploy the Django API and connect Vercel
+# Vercel deployment
 
-The Vercel site currently contains the React frontend. Its `/api/health/` route returns the frontend HTML, which means no Django API is deployed at that address yet. The frontend already supports a production API root through `VITE_API_BASE_URL`.
+## Architecture
 
-## 1. Prepare a MySQL database reachable from Render
+This repository contains two applications and no Node.js API:
 
-The Django settings use MySQL. The current local `.env` points to a MySQL server on the developer's computer. A Render service cannot connect to `localhost` on your computer, so use a cloud MySQL provider or another MySQL host that accepts connections from Render. Render can also run self-managed MySQL as a private service with persistent storage, which has separate service and disk costs. Obtain the database name, username, password, hostname, and port from the chosen host. Keep a backup of existing data before moving or changing databases.
+- The React/Vite app builds to `dist/` and serves the existing public site and dashboards.
+- Django REST Framework serves the existing `/api/` routes, including member/admin authentication and all CRUD endpoints.
+- Django maps the existing gym tables with unmanaged models and uses additive migrations for Django-managed feature tables.
+- MySQL remains the application database. Vercel functions need a reachable, production MySQL endpoint; `localhost` in the developer `.env` cannot be used in production.
+- Vercel function files are ephemeral. Django media uploads therefore use the configured private S3-compatible bucket; Django streams `/media/...` from that bucket so existing media URLs stay the same.
 
-Render's Blueprint below expects these values as environment variables. It does not create or migrate a replacement MySQL database. Use the existing gym schema in the cloud database, or migrate your current database there using your database provider's documented backup and restore process.
+The root `vercel.json` defines a Vercel Services project. The frontend and Django backend build as separate services but share one Vercel deployment and domain. Requests under `/api/`, `/admin/`, `/media/`, and `/static/` go to Django. Other routes go to the existing Vite app and its SPA entry point. The browser uses same-origin `/api` requests; there is no production `localhost` URL and no separate Node backend.
 
-## 2. Create the Render web service
+Vercel currently offers Services in beta on all plans. In the Vercel project settings, choose **Services** as the framework preset before deploying this configuration. See [Vercel Services setup](https://vercel.com/kb/guide/vercel-services) and [Django on Vercel](https://vercel.com/i/flask-vs-django).
 
-1. Push this project to the GitHub repository connected to your Vercel frontend.
-2. In Render, choose **New → Blueprint** and select that repository. The Blueprint uses Render's free web-service plan for development. Free services sleep after inactivity and are not intended for production use.
-3. Render will read the root `render.yaml` and prepare the `fitcore-api` web service.
-4. Enter the cloud MySQL values when prompted for `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT`.
-5. Enter the Google **Web application Client ID** for `GOOGLE_CLIENT_ID`. The current Google Identity Services ID-token flow does not use `GOOGLE_CLIENT_SECRET`.
-6. Review the generated `DJANGO_SECRET_KEY` and production settings, then create the service.
-7. Wait for the deployment and health check to finish. The health check runs `GET /api/health/` and expects JSON indicating the database is connected.
-8. Copy the service's public HTTPS URL. The API base URL must end in `/api`, for example `https://fitcore-api.onrender.com/api`.
+## 1. Prepare production data services
 
-The Render service runs `python manage.py migrate --noinput` before starting Gunicorn. This applies the project's pending Django migrations, including the Google identity table. Confirm the cloud MySQL database is the intended database and has a current backup before deploying.
+1. Choose a managed MySQL database reachable from Vercel. The database must contain the existing FitCore schema and records. Do not point production at the developer machine's `localhost` database, create an empty replacement, or import `database.sql` over existing tables.
+2. Make a provider backup of the existing database before deployment. Confirm the provider allows connections from Vercel. If it requires fixed source IPs, configure an appropriate Vercel static egress IP or networking option.
+3. Choose an S3-compatible object storage bucket for equipment and diet image uploads. These validated equipment/meal images are displayed publicly in the existing UI, so configure a public read-only CDN/base URL while keeping write credentials private. Grant the credentials only bucket list, get, put, and delete permissions.
+4. If there are existing uploaded files in `django_backend/media/`, copy them into the bucket before switching production traffic, preserving their relative paths. For AWS S3, for example, use `aws s3 sync django_backend/media/ s3://YOUR_BUCKET/`. This repository ignores that local media directory, so confirm its contents on the source machine before deploying.
 
-## 3. Point Vercel at the Render API
+## 2. Configure the Vercel project
 
-1. Open the Vercel project that serves `fitcore-gym-juie.vercel.app`.
-2. Open **Settings → Environment Variables**.
-3. Add `VITE_API_BASE_URL` with the complete Render API root, including `/api`, such as `https://fitcore-api.onrender.com/api`.
-4. Apply it to the Production environment, then save.
-5. Redeploy the Vercel project. Vite embeds this value during the build, so existing deployments do not pick it up automatically.
-6. Open `https://fitcore-gym-juie.vercel.app/api/health/` in a new tab. It should return JSON from Django rather than the FitCore HTML page.
-7. Open the member login page and confirm the Google button loads.
+1. Push the repository to the Git provider connected to Vercel and import it as one project. Set the root directory to the repository root.
+2. In **Settings → Build and Deployment → Framework Preset**, select **Services**. The root `vercel.json` declares the Vite frontend service and the Django service under `django_backend/`.
+3. Add the following server-side environment variables for the **Production** environment. Use a separate staging database and credentials for Preview deployments if you enable Preview API access.
 
-The Vercel API variable is a public API address, not a secret. Do not put database credentials, Django secrets, or the Google client secret in Vercel's frontend variables.
+   | Variable | Value |
+   | --- | --- |
+   | `DJANGO_DEBUG` | `false` |
+   | `DJANGO_SECRET_KEY` | A newly generated, unique secret. Do not reuse the local development key. |
+   | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` plus your exact Vercel/custom production hostnames. Vercel deployment hostnames are also added at runtime. |
+   | `CORS_ALLOWED_ORIGINS` | Exact HTTPS production origins, comma separated. Same-origin API requests do not require CORS, but this setting supports any separately hosted trusted frontend. |
+   | `DB_NAME` | Name of the existing production FitCore database. |
+   | `DB_USER` | Production MySQL user. |
+   | `DB_PASSWORD` | Production MySQL password. |
+   | `DB_HOST` | Public/reachable hostname of the production MySQL service, not `localhost`. |
+   | `DB_PORT` | Production MySQL port, commonly `3306`. |
+   | `DB_CONN_MAX_AGE` | `0` for serverless requests. |
+   | `GOOGLE_CLIENT_ID` | Google OAuth **Web application** Client ID. |
+   | `AWS_STORAGE_BUCKET_NAME` | Private S3-compatible bucket name. |
+   | `AWS_ACCESS_KEY_ID` | Restricted bucket access key. |
+   | `AWS_SECRET_ACCESS_KEY` | Restricted bucket secret. |
+   | `AWS_S3_REGION_NAME` | Bucket region. |
+   | `AWS_S3_ENDPOINT_URL` | Optional S3-compatible endpoint; leave unset for AWS S3. |
+| `MEDIA_URL` | Public HTTPS CDN/base URL for uploaded objects, ending in `/`, for example `https://media.example.com/`. |
+   | `VERCEL_SUPPORT_LARGE_REQUEST_BODY` | `1` if your plan supports the 20 MiB request-body beta and you need the existing 8 MB image upload limit. |
 
-## 4. Configure Google OAuth for production
+Vercel environment variables are available to both services. Do not prefix secrets with `VITE_`; Vite variables are bundled into browser code. Do not set `VITE_API_BASE_URL` for this same-domain setup. `public/config.js` may keep its empty `API_BASE_URL` and demo/contact values. `MEDIA_URL` is public and can be sent to the frontend; bucket credentials cannot.
 
-In Google Cloud Console, add `https://fitcore-gym-juie.vercel.app` under the web client's **Authorized JavaScript origins**. Add any custom production frontend domain too. The current popup ID-token flow has no Google redirect URI. If the Google consent screen is in testing mode, add the Google accounts that will test the login.
+4. Set the project’s production domain in **Settings → Domains**. Add the exact domain to `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` if it is a custom domain. The runtime also adds `VERCEL_URL` and `VERCEL_PROJECT_PRODUCTION_URL` to Django’s allowed hosts and trusted HTTPS origins.
+5. Equipment and diet image uploads currently allow up to 8 MB, while Vercel Functions have a default 4.5 MB request-body limit. For the existing limit, use an eligible Vercel plan with Performance 4 GB memory and set `VERCEL_SUPPORT_LARGE_REQUEST_BODY=1` in the environment; this larger body support is currently a Vercel beta. Verify the setting on a Preview deployment before enabling it in Production. Without that capability, large uploads will be rejected by Vercel before Django receives them.
+6. Deploy a Preview first using staging data services. Confirm the service graph shows both frontend and backend and that `/api/health/` returns Django JSON. Then promote/deploy Production.
 
-The Render Blueprint configures CORS for the Vercel production origin and local development origins. If your frontend domain changes, update `CORS_ALLOWED_ORIGINS` in the Render service environment and redeploy. Render sets `RENDER_EXTERNAL_HOSTNAME`, which Django adds to `ALLOWED_HOSTS` automatically.
+The build does not run database migrations. This is intentional: preview builds must not modify production data, and production schema changes should be reviewed against a backup. The media CDN URL keeps image responses out of Django function responses, which are also size limited.
 
-## 5. Local development
+## 3. Apply Django migrations to the existing database
 
-For local development, keep `VITE_API_BASE_URL=http://127.0.0.1:8000/api` in the local root `.env`, or leave it unset and use Vite's `/api` proxy. Start Django on port 8000 and Vite on port 5173. In Google Cloud, authorize the exact frontend origin used in the browser, either `http://localhost:5173` or `http://127.0.0.1:5173`.
+From `django_backend/`, load the production DB variables into a secure local shell or a temporary untracked environment file. Then review and apply the pending additive migrations:
 
-## Official Render references
+```powershell
+python manage.py check --database default
+python manage.py migrate --plan
+python manage.py migrate
+```
 
-- [Deploy a Django app on Render](https://render.com/docs/deploy-django)
-- [Render Blueprint specification](https://render.com/docs/blueprint-spec)
-- [Render environment variables](https://render.com/docs/configure-environment-variables)
+Confirm that the database target is the intended existing production database before the last command. The original gym tables remain unmanaged; migrations add/update only Django-managed support and feature tables. Do not run destructive schema resets or import `database.sql` over production data.
+
+## 4. Configure Google sign-in
+
+The existing member Google login uses Google Identity Services' popup and posts a signed ID token to Django. For this flow:
+
+- Add the production website origin, such as `https://YOUR-PRODUCTION-DOMAIN`, under the Google Web OAuth client's **Authorized JavaScript origins**. An origin contains only scheme and host, with no path or trailing slash.
+- Add `http://localhost:5173` and/or `http://127.0.0.1:5173` for local testing if those are used.
+- Add test accounts to the OAuth consent screen if the app is in testing mode.
+- Set the matching web-client ID as `GOOGLE_CLIENT_ID` in Vercel's backend environment and redeploy.
+- This popup ID-token flow does **not** use `GOOGLE_CLIENT_SECRET` and does **not** use an OAuth redirect URI. Do not expose a client secret to the frontend or configure an unused redirect URL. Redirect URIs are needed only if the app is later changed to an authorization-code redirect flow.
+
+Vercel preview domains are different origins. If you need Google login on previews, add the exact preview origin to the Google client or use a stable preview domain that is registered there.
+
+## 5. Production verification
+
+After deployment and migration, verify all of the following on the actual production domain before calling the deployment complete:
+
+1. `/` and direct React routes such as `/login/member` and `/login/admin` load the unchanged Vite UI and assets.
+2. `/api/health/` returns Django JSON and reports database connectivity.
+3. `/api/auth/google/config/` returns JSON with the configured public Client ID.
+4. Test member registration and email/password login with a dedicated test account; verify JWT refresh and logout.
+5. Test administrator login with a real staff account.
+6. Complete Google sign-in with an allowed real Google test account and verify the resulting member session.
+7. Exercise representative create, read, update, and delete operations for members, trainers, payments, diet/workout plans, schedules, and notifications using a staging account/database first.
+8. Upload and read back equipment and diet images to confirm S3 persistence across a new function invocation.
+9. Review Vercel function logs and database records for errors, then verify existing production records remain intact.
+
+Do not treat a successful build or health endpoint as proof that all authentication and CRUD operations work. Verify production behavior before announcing the site as ready.
+
+## Local development
+
+Install the root Node dependencies and Django requirements. From the repository root, run `npm run dev` for Vite and `npm run dev:backend` for Django. Vite proxies `/api` and `/media` to `127.0.0.1:8000`; the production API root also defaults to same-origin `/api`.

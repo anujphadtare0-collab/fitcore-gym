@@ -393,68 +393,13 @@ Password reset emails can use Django's console backend during local development.
 
 ## 10. Vercel Deployment
 
-### Frontend Deployment
+The existing root `vercel.json` configures Vercel Services to deploy the Vite frontend and Django API from this repository under one Vercel project and domain. The browser uses same-origin `/api` requests. Django continues to use the existing MySQL schema; production needs a reachable MySQL host and persistent S3-compatible storage for uploads.
 
-1. Push the project to GitHub.
-2. Open Vercel.
-3. Import the GitHub repository.
-4. Configure the build settings.
+Select **Services** as the Vercel project framework preset, configure the production environment variables, review and apply Django migrations against the backed-up existing database, then verify production login and CRUD flows. Google sign-in uses the Web Client ID and authorized JavaScript origin; its current popup flow does not use a Client Secret or redirect URI.
 
-| Setting | Value |
-|---|---|
-| Framework | Vite |
-| Build Command | `npm run build` |
-| Output Directory | `dist` |
-| Install Command | `npm install` |
-
-The existing `vercel.json` handles React client-side route fallback.
-
-### Backend Deployment
-
-Django must be hosted separately from Vercel.
-
-Use a Python-compatible hosting provider with access to your MySQL database.
-
-Production process command:
-
-```bash
-gunicorn config.wsgi:application
-```
-
-Run this command from the `django_backend/` directory.
-
-### Production Configuration
-
-Set the following Django settings:
-
-```env
-DJANGO_DEBUG=false
-DJANGO_SECRET_KEY=your_unique_secret_key
-DJANGO_ALLOWED_HOSTS=your-backend-domain.com
-CORS_ALLOWED_ORIGINS=https://your-vercel-domain.vercel.app
-```
-
-Also configure:
-
-- MySQL database credentials
-- SMTP credentials
-- Production API URL
-- HTTPS
-- Allowed frontend origin
-
-Update `public/config.js` with the deployed Django API URL:
-
-```javascript
-window.APP_CONFIG = {
-    API_BASE_URL: "https://your-backend-domain.com/api",
-    DEMO_VIDEO_URL: ""
-};
-```
-
-**Important:** Put the production Vercel origin first in `CORS_ALLOWED_ORIGINS`, because the password reset email link uses the first configured CORS origin.
+Follow [DEPLOYMENT.md](DEPLOYMENT.md) for the complete setup, data safety, environment variables, OAuth, upload limits, and production verification steps.
 
 ---
-
 ## 11. Demo Video Configuration
 
 The project does not include a demo video by default.

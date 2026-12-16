@@ -1,5 +1,5 @@
-// Use Vite's same-origin proxy locally to avoid host-name and CORS mismatches.
-const configuredApiRoot = window.APP_CONFIG?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "/api" : "");
+// Keep requests same-origin locally (through Vite) and on Vercel (through Services).
+const configuredApiRoot = window.APP_CONFIG?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || "/api";
 const API_ROOT = configuredApiRoot.replace(/\/$/, "");
 
 export function getTokens() {
@@ -42,11 +42,10 @@ async function refreshAccess() {
 function errorMessage(data, fallback) {
   if (data.detail) return data.detail;
   if (typeof data === "string") return data;
-  return Object.entries(data || {}).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(" ") : value}`).join(" · ") || fallback;
+  return Object.entries(data || {}).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(" ") : typeof value === "object" ? JSON.stringify(value) : value}`).join(" · ") || fallback;
 }
 
 export async function api(path, options = {}, retried = false) {
-  if (!API_ROOT) throw new Error("The production Django API URL is missing. In Vercel, set VITE_API_BASE_URL to your deployed backend URL ending in /api, then redeploy the frontend.");
   const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers = { ...(isFormData ? {} : { "Content-Type": "application/json" }), ...(options.headers || {}) };
   const token = sessionStorage.getItem("fitcore_access");
@@ -69,8 +68,16 @@ export async function api(path, options = {}, retried = false) {
     }
   }
   if (response.status === 204) return null;
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(errorMessage(data, `Request failed (${response.status}).`));
+  const responseText = await response.text();
+  let data = {};
+  try { data = responseText ? JSON.parse(responseText) : {}; }
+  catch { data = responseText; }
+  if (!response.ok) {
+    const fallback = response.status >= 500
+      ? `The server failed while processing ${options.method || "GET"} ${path} (${response.status}). Check the Django server logs for the traceback.`
+      : `Request failed (${response.status}).`;
+    throw new Error(errorMessage(data, fallback));
+  }
   return data;
 }
 

@@ -15,10 +15,21 @@ if not DEBUG and SECRET_KEY == "dev-only-change-this-before-deploying":
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY before running with DJANGO_DEBUG=false.")
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host.strip()]
 render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
-if render_hostname and render_hostname not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append(render_hostname)
-if render_hostname:
+vercel_hostnames = [
+    os.environ.get("VERCEL_URL", "").strip(),
+    os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip(),
+]
+for hostname in [render_hostname, *vercel_hostnames]:
+    hostname = hostname.removeprefix("https://").removeprefix("http://").split("/", 1)[0]
+    if hostname and hostname not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(hostname)
+if render_hostname or os.environ.get("VERCEL"):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+SESSION_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SAMESITE = "Lax"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -85,13 +96,54 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = os.environ.get("TIME_ZONE", "Asia/Kolkata")
 USE_I18N = True
 USE_TZ = True
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = os.environ.get("MEDIA_URL", "/media/")
 if not MEDIA_URL.startswith("/"):
     MEDIA_URL = f"/{MEDIA_URL}"
 if not MEDIA_URL.endswith("/"):
     MEDIA_URL = f"{MEDIA_URL}/"
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media"))
+
+AWS_STORAGE_BUCKET_NAME = os.environ.get("AWS_STORAGE_BUCKET_NAME", "").strip()
+if AWS_STORAGE_BUCKET_NAME:
+    if not DEBUG and not (os.environ.get("AWS_ACCESS_KEY_ID") and os.environ.get("AWS_SECRET_ACCESS_KEY")):
+        raise ImproperlyConfigured("Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for persistent Vercel media storage.")
+    INSTALLED_APPS.append("storages")
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": AWS_STORAGE_BUCKET_NAME,
+                "access_key": os.environ.get("AWS_ACCESS_KEY_ID"),
+                "secret_key": os.environ.get("AWS_SECRET_ACCESS_KEY"),
+                "region_name": os.environ.get("AWS_S3_REGION_NAME") or None,
+                "endpoint_url": os.environ.get("AWS_S3_ENDPOINT_URL") or None,
+                "file_overwrite": False,
+                "default_acl": None,
+            },
+        },
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+elif not DEBUG:
+    raise ImproperlyConfigured("Set AWS_STORAGE_BUCKET_NAME and S3 credentials for persistent media uploads on Vercel.")
+if not DEBUG and not MEDIA_URL.startswith("https://"):
+    raise ImproperlyConfigured("Set MEDIA_URL to the public HTTPS base URL for equipment and diet images in production.")
+
+if "VERCEL" in os.environ:
+    CORS_ALLOWED_ORIGINS = [origin.strip() for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",") if origin.strip()]
+    for hostname in vercel_hostnames:
+        hostname = hostname.removeprefix("https://").removeprefix("http://").split("/", 1)[0]
+        if hostname:
+            origin = f"https://{hostname}"
+            if origin not in CORS_ALLOWED_ORIGINS:
+                CORS_ALLOWED_ORIGINS.append(origin)
+else:
+    CORS_ALLOWED_ORIGINS = [origin.strip() for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()]
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
+    *CORS_ALLOWED_ORIGINS,
+    *(f"https://{host.removeprefix('https://').removeprefix('http://').split('/', 1)[0]}" for host in vercel_hostnames if host),
+]))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 CONTACT_EMAIL = os.environ.get("CONTACT_RECEIVER_EMAIL", os.environ.get("CONTACT_EMAIL", ""))
@@ -104,9 +156,6 @@ if not DEFAULT_FROM_EMAIL or "your-" in DEFAULT_FROM_EMAIL.lower():
     DEFAULT_FROM_EMAIL = f"FitCore <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER and "your-" not in EMAIL_HOST_USER.lower() else "FitCore <noreply@fitcore.local>"
 EMAIL_USE_TLS = os.environ.get("SMTP_USE_TLS", os.environ.get("EMAIL_USE_TLS", "true")).lower() == "true"
 EMAIL_USE_SSL = os.environ.get("SMTP_USE_SSL", os.environ.get("EMAIL_USE_SSL", "false")).lower() == "true"
-
-CORS_ALLOWED_ORIGINS = [origin.strip() for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()]
-CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

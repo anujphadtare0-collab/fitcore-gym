@@ -3,6 +3,7 @@ import csv
 import logging
 import secrets
 import uuid
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone as datetime_timezone
 
 from django.conf import settings
@@ -83,6 +84,18 @@ class GoogleAuthConfigView(APIView):
         return Response({"client_id": settings.GOOGLE_CLIENT_ID})
 
 
+@lru_cache(maxsize=1)
+def _google_jwk_client():
+    from jwt import PyJWKClient
+
+    return PyJWKClient(
+        "https://www.googleapis.com/oauth2/v3/certs",
+        cache_jwk_set=True,
+        lifespan=3600,
+        timeout=5,
+    )
+
+
 class GoogleLoginView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -98,9 +111,7 @@ class GoogleLoginView(APIView):
 
         try:
             import jwt
-            from jwt import PyJWKClient
-
-            signing_key = PyJWKClient("https://www.googleapis.com/oauth2/v3/certs", cache_jwk_set=True, lifespan=3600).get_signing_key_from_jwt(credential)
+            signing_key = _google_jwk_client().get_signing_key_from_jwt(credential)
             claims = jwt.decode(
                 credential,
                 signing_key.key,
@@ -109,11 +120,27 @@ class GoogleLoginView(APIView):
                 issuer=["https://accounts.google.com", "accounts.google.com"],
                 options={"require": ["exp", "iat", "sub", "aud", "iss"]},
             )
-            if claims.get("azp") not in (None, settings.GOOGLE_CLIENT_ID):
-                raise AuthenticationFailed("Google token was issued for a different client.")
-        except Exception as error:
+        except jwt.PyJWKClientConnectionError as error:
+            logger.warning("Google signing keys could not be fetched (%s).", type(error).__name__)
+            return Response(
+                {"detail": "Google sign-in verification is temporarily unavailable. Check the backend's outbound connection to www.googleapis.com and try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except jwt.ExpiredSignatureError:
+            raise AuthenticationFailed("The Google sign-in token expired. Please try again.")
+        except jwt.InvalidAudienceError:
+            logger.info("Google sign-in token audience does not match the configured client ID.")
+            raise AuthenticationFailed("This Google token was issued for a different OAuth client. Verify GOOGLE_CLIENT_ID matches the frontend's Google web client.")
+        except jwt.InvalidIssuerError:
+            logger.info("Google sign-in token has an unrecognized issuer.")
+            raise AuthenticationFailed("Google returned a token with an unrecognized issuer. Please retry sign-in.")
+        except (jwt.PyJWKClientError, jwt.InvalidTokenError) as error:
             logger.info("Google sign-in token verification failed (%s).", type(error).__name__)
             raise AuthenticationFailed("Google could not verify this sign-in. Please try again.")
+
+        if claims.get("azp") not in (None, settings.GOOGLE_CLIENT_ID):
+            logger.info("Google sign-in token authorized party does not match the configured client ID.")
+            raise AuthenticationFailed("This Google token was issued for a different OAuth client. Verify GOOGLE_CLIENT_ID matches the frontend's Google web client.")
 
         email = str(claims.get("email", "")).strip().lower()
         email_verified = claims.get("email_verified") is True or str(claims.get("email_verified", "")).lower() == "true"

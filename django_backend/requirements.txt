@@ -1,7 +1,8 @@
 Django==5.2.20
 djangorestframework==3.18.3
 django-cors-headers==4.9.0
-PyMySQL==2.2.8
+django-storages[s3]>=1.14,<2
+PyMySQL==1.1.2
 bcrypt>=4.2,<6
 PyJWT[crypto]>=2.10,<3
 python-dotenv>=1.0,<2
