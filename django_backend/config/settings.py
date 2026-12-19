@@ -1,9 +1,9 @@
 import os
 from datetime import timedelta
 from pathlib import Path
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured  # pyright: ignore[reportMissingModuleSource]
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv  # pyright: ignore[reportMissingImports]
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR.parent / ".env")
@@ -68,16 +68,22 @@ TEMPLATES = [{
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-import pymysql
+import pymysql  # pyright: ignore[reportMissingImports, reportMissingModuleSource]
 pymysql.install_as_MySQLdb()
+
+db_host = os.environ.get("DB_HOST", "localhost" if DEBUG else "").strip()
+if not db_host:
+    raise ImproperlyConfigured("Set DB_HOST to the reachable production MySQL hostname.")
+if not DEBUG and db_host.lower() in {"localhost", "127.0.0.1", "::1"}:
+    raise ImproperlyConfigured("DB_HOST must be a remote MySQL hostname when DJANGO_DEBUG=false.")
 
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.mysql",
-    "NAME": os.environ.get("DB_NAME", "gym_management"),
-    "USER": os.environ.get("DB_USER", "root"),
-    "PASSWORD": os.environ.get("DB_PASSWORD", ""),
-    "HOST": os.environ.get("DB_HOST", "localhost"),
-    "PORT": os.environ.get("DB_PORT", "3306"),
+        'NAME': 'railway',
+        'USER': 'root',
+        'PASSWORD': 'gdAFRBMrYIsMVFMrcryBfCUFnfsabhRO',
+        'HOST': 'altaria.proxy.rlwy.net',
+        'PORT': 40460,
     "OPTIONS": {"charset": "utf8mb4"},
     # Avoid accumulating one persistent MySQL connection per request thread on
     # local/dev databases with a low max_connections limit. Deployments can opt

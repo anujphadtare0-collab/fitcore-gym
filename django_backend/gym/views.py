@@ -15,7 +15,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.core.mail import EmailMessage
 from django.http import HttpResponse
-from django.db import connection, transaction
+from django.db import connection, transaction, DatabaseError
 from django.db.models.deletion import ProtectedError
 from django.db.models import Count, Exists, OuterRef, Q, Sum
 from django.db.models.functions import TruncMonth, TruncDate
@@ -1095,9 +1095,16 @@ class HealthView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        except DatabaseError:
+            logger.exception("Database health check failed")
+            return Response(
+                {"status": "error", "database": "unavailable", "detail": "Database connection is unavailable."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response({"status": "ok", "database": "connected"})
 
 

@@ -27,6 +27,8 @@ Vercel currently offers Services in beta on all plans. In the Vercel project set
 2. In **Settings → Build and Deployment → Framework Preset**, select **Services**. The root `vercel.json` declares the Vite frontend service and the Django service under `django_backend/`.
 3. Add the following server-side environment variables for the **Production** environment. Use a separate staging database and credentials for Preview deployments if you enable Preview API access.
 
+   Django reads `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and optionally `DB_CONN_MAX_AGE` for MySQL. The first five have local development fallbacks in debug mode, but production requires the database values to be configured; `DB_HOST` has no production fallback and localhost addresses are rejected when `DJANGO_DEBUG=false`.
+
    | Variable | Value |
    | --- | --- |
    | `DJANGO_DEBUG` | `false` |
@@ -36,7 +38,7 @@ Vercel currently offers Services in beta on all plans. In the Vercel project set
    | `DB_NAME` | Name of the existing production FitCore database. |
    | `DB_USER` | Production MySQL user. |
    | `DB_PASSWORD` | Production MySQL password. |
-   | `DB_HOST` | Public/reachable hostname of the production MySQL service, not `localhost`. |
+   | `DB_HOST` | Remote hostname supplied by the managed cloud MySQL provider. Do not enter `localhost`, `127.0.0.1`, or `::1`. |
    | `DB_PORT` | Production MySQL port, commonly `3306`. |
    | `DB_CONN_MAX_AGE` | `0` for serverless requests. |
    | `GOOGLE_CLIENT_ID` | Google OAuth **Web application** Client ID. |
@@ -47,6 +49,8 @@ Vercel currently offers Services in beta on all plans. In the Vercel project set
    | `AWS_S3_ENDPOINT_URL` | Optional S3-compatible endpoint; leave unset for AWS S3. |
 | `MEDIA_URL` | Public HTTPS CDN/base URL for uploaded objects, ending in `/`, for example `https://media.example.com/`. |
    | `VERCEL_SUPPORT_LARGE_REQUEST_BODY` | `1` if your plan supports the 20 MiB request-body beta and you need the existing 8 MB image upload limit. |
+
+   Obtain the database values from your chosen managed MySQL provider's connection details: database/schema name, username, password, hostname/endpoint, and port. Configure those exact values as Vercel Production environment variables, then redeploy. This repository does not contain or create a production database, so the database is not connected until you provide a reachable endpoint and valid credentials. The Django health endpoint returns a generic 503 message on connection failure; detailed diagnostics stay in server logs and do not include configured credentials.
 
 Vercel environment variables are available to both services. Do not prefix secrets with `VITE_`; Vite variables are bundled into browser code. Do not set `VITE_API_BASE_URL` for this same-domain setup. `public/config.js` may keep its empty `API_BASE_URL` and demo/contact values. `MEDIA_URL` is public and can be sent to the frontend; bucket credentials cannot.
 
