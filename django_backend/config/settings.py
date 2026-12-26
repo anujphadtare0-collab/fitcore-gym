@@ -79,11 +79,11 @@ if not DEBUG and db_host.lower() in {"localhost", "127.0.0.1", "::1"}:
 
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.mysql",
-        'NAME': 'railway',
-        'USER': 'root',
-        'PASSWORD': 'gdAFRBMrYIsMVFMrcryBfCUFnfsabhRO',
-        'HOST': 'altaria.proxy.rlwy.net',
-        'PORT': 40460,
+    "NAME": os.environ.get("DB_NAME", "railway"),
+    "USER": os.environ.get("DB_USER", "root"),
+    "PASSWORD": os.environ.get("DB_PASSWORD", ""),
+    "HOST": db_host,
+    "PORT": int(os.environ.get("DB_PORT", "3306")),
     "OPTIONS": {"charset": "utf8mb4"},
     # Avoid accumulating one persistent MySQL connection per request thread on
     # local/dev databases with a low max_connections limit. Deployments can opt
