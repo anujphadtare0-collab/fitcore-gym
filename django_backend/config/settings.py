@@ -129,9 +129,9 @@ if AWS_STORAGE_BUCKET_NAME:
         },
         "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
     }
-elif not DEBUG:
+elif not DEBUG and os.environ.get("LOCAL_MEDIA") != "true":
     raise ImproperlyConfigured("Set AWS_STORAGE_BUCKET_NAME and S3 credentials for persistent media uploads on Vercel.")
-if not DEBUG and not MEDIA_URL.startswith("https://"):
+if not DEBUG and os.environ.get("LOCAL_MEDIA") != "true" and not MEDIA_URL.startswith("https://"):
     raise ImproperlyConfigured("Set MEDIA_URL to the public HTTPS base URL for equipment and diet images in production.")
 
 if "VERCEL" in os.environ:
