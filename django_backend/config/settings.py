@@ -74,8 +74,6 @@ pymysql.install_as_MySQLdb()
 db_host = os.environ.get("DB_HOST", "localhost" if DEBUG else "").strip()
 if not db_host:
     raise ImproperlyConfigured("Set DB_HOST to the reachable production MySQL hostname.")
-if not DEBUG and db_host.lower() in {"localhost", "127.0.0.1", "::1"}:
-    raise ImproperlyConfigured("DB_HOST must be a remote MySQL hostname when DJANGO_DEBUG=false.")
 
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.mysql",
